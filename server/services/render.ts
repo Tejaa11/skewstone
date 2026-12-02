@@ -58,6 +58,37 @@ export function styleHash(css: string = THEME_CSS): string {
 export const STYLE_HASH = styleHash(THEME_CSS)
 
 const VIRTUOUS_SCRIPT = 'https://cdn.virtuoussoftware.com/virtuous.embed.min.js'
+// Origins the official virtuous.embed.min.js loader needs to initialise a form.
+// Applied only on pages that render a Virtuous donation embed, not site-wide.
+// The loader starts with a CSS <link> and a promise chain: if style-src blocks
+// the forms stylesheet, later scripts from the allowlisted CDN never load
+// (the loader logs "Script load error for <css url>").
+// Payment-processor origins (WePay, Stripe, Plaid, Fattpay, Double the Donation)
+// depend on merchant type and are not in this base pack.
+const VIRTUOUS_STYLE_ORIGINS = [
+  'https://cdn.virtuoussoftware.com',
+  'https://cdnjs.cloudflare.com', // paymentfont CSS, next in the same chain
+] as const
+const VIRTUOUS_SCRIPT_ORIGINS = [
+  'https://cdn.virtuoussoftware.com',
+  'https://cdn.jsdelivr.net', // React, LaunchDarkly, and other loader deps
+  'https://www.google.com', // reCAPTCHA, injected after the forms script
+  'https://js.hcaptcha.com',
+] as const
+const VIRTUOUS_CONNECT_ORIGINS = [
+  'https://cdn.virtuoussoftware.com',
+  'https://forms.virtuoussoftware.com',
+  'https://app.launchdarkly.com',
+  'https://events.launchdarkly.com',
+  'https://clientstream.launchdarkly.com',
+] as const
+const VIRTUOUS_FRAME_ORIGINS = [
+  'https://www.google.com',
+  'https://www.gstatic.com',
+  'https://js.hcaptcha.com',
+  'https://newassets.hcaptcha.com',
+] as const
+const VIRTUOUS_FONT_ORIGINS = ['https://cdnjs.cloudflare.com'] as const
 const DEFAULT_WIDTHS = [320, 640, 960, 1280]
 
 export interface PageDependencies {
@@ -140,11 +171,13 @@ interface Collector {
   linkedPageIds: Set<string>
   siteParts: Set<string>
   scriptSrcs: Set<string>
+  styleSrcs: Set<string>
   frameSrcs: Set<string>
   imgSrcs: Set<string>
   fontSrcs: Set<string>
   connectSrcs: Set<string>
   needsEmbedJs: boolean
+  needsVirtuousEmbed: boolean
   needsHeaderJs: boolean
   needsHeroJs: boolean
   needsThermometerJs: boolean
@@ -156,7 +189,7 @@ interface Collector {
 }
 
 function newCollector(site: SiteRenderContext, now = new Date()): Collector {
-  return { media: new Set(), links: new Set(), linkedPageIds: new Set(), siteParts: new Set(), scriptSrcs: new Set(), frameSrcs: new Set(), imgSrcs: new Set(), fontSrcs: new Set(), connectSrcs: new Set(), needsEmbedJs: false, needsHeaderJs: false, needsHeroJs: false, needsThermometerJs: false, now, pageIdByPath: pageIdByPath(site.pagesById), origin: site.origin, aliases: site.pathAliases ?? new Map() }
+  return { media: new Set(), links: new Set(), linkedPageIds: new Set(), siteParts: new Set(), scriptSrcs: new Set(), styleSrcs: new Set(), frameSrcs: new Set(), imgSrcs: new Set(), fontSrcs: new Set(), connectSrcs: new Set(), needsEmbedJs: false, needsVirtuousEmbed: false, needsHeaderJs: false, needsHeroJs: false, needsThermometerJs: false, now, pageIdByPath: pageIdByPath(site.pagesById), origin: site.origin, aliases: site.pathAliases ?? new Map() }
 }
 
 /** Record an internal target and return the href that should be written (the live path, if known). */
@@ -1114,6 +1147,7 @@ function renderEmbed(type: string, p: Record<string, unknown>, site: SiteRenderC
   }
   if (embed.provider === 'virtuous') {
     bag.needsEmbedJs = true
+    bag.needsVirtuousEmbed = true
     bag.scriptSrcs.add(VIRTUOUS_SCRIPT)
     const formId = String(embed.config.formId ?? '')
     return h('section', { class: 'donate' + backgroundClass(p), id: anchor }, [
@@ -1649,10 +1683,18 @@ function renderFooter(site: SiteRenderContext, bag: Collector, footer: SiteRende
 
 export function buildCsp(bag: Collector, tracking: SiteSettings['tracking'], css: string = THEME_CSS): string {
   const scripts = new Set<string>(["'self'"])
+  const styles = new Set<string>(["'self'", styleHash(css), ...bag.styleSrcs])
   const frames = new Set<string>(bag.frameSrcs)
   const connect = new Set<string>(["'self'", ...bag.connectSrcs])
   const images = new Set<string>(["'self'", 'data:', ...bag.imgSrcs])
-  if (bag.needsEmbedJs) scripts.add(VIRTUOUS_SCRIPT.replace(/\/[^/]+$/, ''))
+  const fonts = new Set<string>(bag.fontSrcs)
+  if (bag.needsVirtuousEmbed) {
+    for (const origin of VIRTUOUS_SCRIPT_ORIGINS) scripts.add(origin)
+    for (const origin of VIRTUOUS_STYLE_ORIGINS) styles.add(origin)
+    for (const origin of VIRTUOUS_CONNECT_ORIGINS) connect.add(origin)
+    for (const origin of VIRTUOUS_FRAME_ORIGINS) frames.add(origin)
+    for (const origin of VIRTUOUS_FONT_ORIGINS) fonts.add(origin)
+  }
   for (const src of bag.scriptSrcs) {
     try {
       const u = new URL(src)
@@ -1680,9 +1722,9 @@ export function buildCsp(bag: Collector, tracking: SiteSettings['tracking'], css
   const parts = [
     `default-src 'self'`,
     `script-src ${[...scripts].join(' ')}`,
-    `style-src 'self' ${styleHash(css)}`,
+    `style-src ${[...styles].join(' ')}`,
     `img-src ${[...images].join(' ')}`,
-    bag.fontSrcs.size ? `font-src 'self' ${[...bag.fontSrcs].join(' ')}` : `font-src 'self'`,
+    fonts.size ? `font-src 'self' ${[...fonts].join(' ')}` : `font-src 'self'`,
     `connect-src ${[...connect].join(' ')}`,
     `frame-src ${frames.size ? [...frames].join(' ') : "'none'"}`,
     `base-uri 'self'`,

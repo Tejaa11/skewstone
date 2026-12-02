@@ -1,10 +1,27 @@
 <section class="match-block">
-  <h2 class="match-heading">{{heading}}</h2>
-  <p>{{money raised currency}}</p>
-  <p>{{fill.percent}}</p>
-  <svg viewBox="0 0 40 320" role="img" aria-label="Match progress">
-    <rect class="match-tube" x="10" y="14" width="20" height="290"></rect>
-    <rect class="match-raised" x="10" y="{{fill.yD}}" width="20" height="{{fill.hD}}"></rect>
-    <rect class="match-matched" x="10" y="{{fill.yM}}" width="20" height="{{fill.hM}}"></rect>
-  </svg>
+  <div class="match-wrap">
+    <h2 class="match-heading">{{heading}}</h2>
+    <div class="match-layout">
+      <svg class="match-svg" viewBox="0 0 40 320" width="40" height="320" role="img" aria-label="Match progress">
+        <rect class="match-tube" x="10" y="14" width="20" height="290" rx="10"></rect>
+        <rect class="match-raised" x="10" y="{{fill.yD}}" width="20" height="{{fill.hD}}"></rect>
+        <rect class="match-matched" x="10" y="{{fill.yM}}" width="20" height="{{fill.hM}}"></rect>
+      </svg>
+      <div class="match-stats">
+        <div class="match-stat">
+          <p class="match-label">Raised</p>
+          <p class="match-raised-amt">{{money raised currency}}</p>
+        </div>
+        <div class="match-stat">
+          <p class="match-label">Matched</p>
+          <p class="match-matched-amt">{{money matched currency}}</p>
+        </div>
+        <div class="match-stat">
+          <p class="match-label">Goal</p>
+          <p class="match-value">{{money goal currency}}</p>
+        </div>
+        <p class="match-percent"><span>{{fill.percent}}</span>%</p>
+      </div>
+    </div>
+  </div>
 </section>

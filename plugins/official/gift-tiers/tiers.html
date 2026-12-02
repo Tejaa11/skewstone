@@ -1,12 +1,14 @@
 <section class="gift-tiers">
-  <h2>{{heading}}</h2>
-  <ul>
-    {{#tiers}}
-    <li>
-      <h3>{{name}}</h3>
-      <p>{{money amount currency}}</p>
-      <p>{{detail}}</p>
-    </li>
-    {{/tiers}}
-  </ul>
+  <div class="gift-wrap">
+    <h2>{{heading}}</h2>
+    <ul>
+      {{#tiers}}
+      <li>
+        <p class="gift-tier-amount">{{money amount currency}}</p>
+        <h3>{{name}}</h3>
+        <p class="gift-tier-detail">{{detail}}</p>
+      </li>
+      {{/tiers}}
+    </ul>
+  </div>
 </section>
