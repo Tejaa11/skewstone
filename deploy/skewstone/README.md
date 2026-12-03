@@ -9,7 +9,8 @@ This bundle is the edge and the demo builder for skewstone.com. It does not crea
 | docs.skewstone.com | 8082 | VitePress output in `/srv/skewstone/docs` |
 | plugins.skewstone.com | 8083 | The plugins tree in `/srv/skewstone/plugins` |
 | demo.skewstone.com | 8084 | The published demo, from nginx, not from Node |
-| demo-admin.skewstone.com | 8085 | The builder, proxied to `127.0.0.1:3000` |
+| demo-admin.skewstone.com | 8085 | The builder, proxied to `127.0.0.1:3000`. `/agent/` answers 404 |
+| (private) tailnet only | 127.0.0.1:8086 | The demo agent door: only `/agent/`, published with `tailscale serve`, never in the tunnel ([ADR 0023](../../docs/decisions/0023-demo-agent-door.md)) |
 
 Each listen is `default_server`, so a private origin on that port is served in place. Canonical links in the pages stay on the public hostnames.
 
@@ -25,7 +26,7 @@ Static files land in `/srv/skewstone/marketing`, `/srv/skewstone/docs`, and `/sr
 
 ## Demo builder
 
-The compose file runs only the builder, with demo mode on, the agent gateway off, and no mail, AI key, Access audience, or production Cloudflare token. Turnstile keys are not in the compose file. Put `SITEBUILDER_TURNSTILE_SITE_KEY` and `SITEBUILDER_TURNSTILE_SECRET_KEY` in the host `.env` (mode 600). The secret is not committed. Without the secret the demo process refuses to start. `SITEBUILDER_TURNSTILE_DISABLED=1` skips that check for local development only. Do not set it on the public demo. Compose publishes `127.0.0.1:3000:3000` and mounts `/var/lib/skewstone/demo` at the same path in the container, which is the tree nginx reads.
+The compose file runs only the builder, with demo mode on, the agent gateway reachable only through the private door, and no mail, AI key, Access audience, or production Cloudflare token. Turnstile keys are not in the compose file. Put `SITEBUILDER_TURNSTILE_SITE_KEY` and `SITEBUILDER_TURNSTILE_SECRET_KEY` in the host `.env` (mode 600). The secret is not committed. Without the secret the demo process refuses to start. `SITEBUILDER_TURNSTILE_DISABLED=1` skips that check for local development only. Do not set it on the public demo. Compose publishes `127.0.0.1:3000:3000` and mounts `/var/lib/skewstone/demo` at the same path in the container, which is the tree nginx reads.
 
 ```sh
 openssl rand -base64 32
@@ -46,3 +47,16 @@ Copy `docker-compose.yml` and `.env` to `/srv/skewstone` for the timer. Install 
 ## Rollback
 
 Stop the demo compose project and put the previous marketing, docs, and plugins directories back. The product compose file in `deploy/docker-compose.yml` is a different stack. Leave it alone.
+
+## Private agent door (tailnet only)
+
+The gateway answers only when the Host is `SITEBUILDER_DEMO_AGENT_HOST` (`demo-agent.internal`), which only the loopback
+listener on 8086 sets. Publish that listener on the owner's tailnet, never through Cloudflare:
+
+```sh
+tailscale serve --bg --https=8446 http://127.0.0.1:8086
+```
+
+Set `SITEBUILDER_DEMO_AGENT_ORIGIN=https://<machine>.<tailnet>.ts.net:8446` in `.env` so Settings, Agents shows the
+right address. Demo tokens name their sandbox, die with it, and are capped (ADR 0023). Turn the door off with
+`tailscale serve --https=8446 off`, or unset `SITEBUILDER_DEMO_AGENT_HOST` and restart.

@@ -7,8 +7,18 @@ import { AppError } from '../services/errors'
 import { authenticateAgent, type SignedInAgent } from '../services/agent/tokens'
 import { OPERATIONS, callOperation, type Operation } from '../services/agent/operations'
 import { hit } from './rate-limit'
+import { demoAgentConfigured, isDemoAgentRequest } from '../services/demo-agent'
 
-export const agentGatewayEnabled = () => process.env.SITEBUILDER_AGENT_GATEWAY === '1' && process.env.SITEBUILDER_DEMO_MODE !== '1'
+/**
+ * Is the gateway on for this request? Normal installs: SITEBUILDER_AGENT_GATEWAY=1. The public demo: only on the
+ * private listener (ADR 0023); every public hostname gets 404. Without an event this says whether a door exists at all.
+ */
+export function agentGatewayEnabled(event?: H3Event): boolean {
+  if (process.env.SITEBUILDER_AGENT_GATEWAY !== '1') return false
+  if (process.env.SITEBUILDER_DEMO_MODE !== '1') return true
+  if (!event) return demoAgentConfigured()
+  return isDemoAgentRequest(getRequestHeader(event, 'host'))
+}
 
 export function bearerToken(event: H3Event): string | null {
   const h = getRequestHeader(event, 'authorization')

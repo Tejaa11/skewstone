@@ -19,6 +19,10 @@ import {
   type Sandbox,
 } from '../services/demo-sandbox'
 import { ensureSandboxPlugins } from '../services/plugins/load'
+import { DEMO_DOOR_PER_MINUTE, isDemoAgentRequest, sandboxIdFromToken } from '../services/demo-agent'
+import { bearerToken } from '../utils/agent'
+import { clientIp } from '../utils/client-ip'
+import { hit } from '../utils/rate-limit'
 import { assertDemoTurnstileConfigured, turnstileDisabled, verifyTurnstileRequest } from '../services/turnstile'
 
 const SKIP = new Set(['/api/health', '/api/v1/health', '/favicon.ico', '/robots.txt'])
@@ -80,6 +84,40 @@ async function enterSandbox(event: H3Event, sandbox: Sandbox, previous: (event: 
   return runInSandbox(sandbox, () => previous(event))
 }
 
+async function agentUnauthenticated(event: H3Event, ip: string) {
+  setResponseHeader(event, 'cache-control', 'no-store')
+  setResponseHeader(event, 'www-authenticate', 'Bearer realm="sitebuilder-agent"')
+  if (!hit(`agent-auth:${ip}`, 20, 60_000)) {
+    setResponseHeader(event, 'retry-after', 60)
+    await sendJson(event, 429, { error: { code: 'rate_limited', message: 'Too many failed attempts from this address. Wait a minute.' } })
+    return
+  }
+  await sendJson(event, 401, { error: { code: 'unauthenticated', message: 'This token is not valid, or its demo copy has expired. Make a new token in the demo builder.' } })
+}
+
+/**
+ * The agent gateway in demo mode (ADR 0023). Public hostnames fall through to the gateway's own 404.
+ * On the private listener the bearer token names one sandbox; only that sandbox is opened, never minted,
+ * and the golden snapshot is never reachable. The token itself is checked against that sandbox's database.
+ */
+async function agentDoor(event: H3Event, path: string, previous: (event: H3Event) => Promise<unknown> | unknown) {
+  if (!isDemoAgentRequest(getRequestHeader(event, 'host'))) return previous(event)
+  if (path === '/agent/v1/openapi.json' && event.method === 'GET') return previous(event)
+  const ip = clientIp(event) ?? 'unknown'
+  if (!hit('demo-agent-door', DEMO_DOOR_PER_MINUTE, 60_000)) {
+    setResponseHeader(event, 'retry-after', 60)
+    await sendJson(event, 429, { error: { code: 'rate_limited', message: 'The demo agent door is busy. Wait a minute.' } })
+    return
+  }
+  await ensureMigrations()
+  const id = sandboxIdFromToken(bearerToken(event))
+  const sandbox = id ? openExisting(id) : null
+  if (!sandbox) return agentUnauthenticated(event, ip)
+  touchSandbox(sandbox)
+  await ensureSandboxPlugins(sandbox)
+  return runInSandbox(sandbox, () => previous(event))
+}
+
 export default defineNitroPlugin((nitro) => {
   if (!demoMode()) return
   assertDemoTurnstileConfigured()
@@ -94,8 +132,7 @@ export default defineNitroPlugin((nitro) => {
       return
     }
     if (skipSandbox(path)) return previous(event)
-    // The gateway is off in demo mode and answers 404 without a database.
-    if (path === '/agent' || path.startsWith('/agent/')) return previous(event)
+    if (path === '/agent' || path.startsWith('/agent/')) return agentDoor(event, path, previous)
     try {
       await ensureMigrations()
       const cookie = getCookie(event, DEMO_COOKIE) ?? null

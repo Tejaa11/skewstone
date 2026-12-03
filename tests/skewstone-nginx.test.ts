@@ -84,7 +84,8 @@ describe('skewstone nginx', () => {
 
   it('keeps the demo compose, the sweep timer, and the tunnel example free of secrets', () => {
     expect(compose).toContain('SITEBUILDER_DEMO_MODE: "1"')
-    expect(compose).toContain('SITEBUILDER_AGENT_GATEWAY: "0"')
+    expect(compose).toContain('SITEBUILDER_AGENT_GATEWAY: "1"')
+    expect(compose).toContain('SITEBUILDER_DEMO_AGENT_HOST: demo-agent.internal')
     expect(compose).toContain('127.0.0.1:3000:3000')
     expect(compose).toContain('/var/lib/skewstone/demo:/var/lib/skewstone/demo')
     expect(compose).not.toContain('SITEBUILDER_CLOUDFLARE_TOKEN')
@@ -99,5 +100,19 @@ describe('skewstone nginx', () => {
     expect(ingress).toContain('http_status:404')
     expect(ingress).not.toContain('tunnel:')
     expect(ingress).not.toContain('credentials')
+  })
+
+  it('keeps the demo agent door private: loopback only, not in the tunnel, and 404 on the public builder', () => {
+    const door = section('demo agent door (private)')
+    expect(door).toContain('listen 127.0.0.1:8086;')
+    expect(door).not.toMatch(/listen\s+(?!127\.0\.0\.1)/)
+    expect(door).toContain('proxy_set_header Host demo-agent.internal;')
+    expect(door).toContain('proxy_set_header Cookie "";')
+    expect(door).toMatch(/location \/ \{[^}]*return 404;/)
+    expect(ingress).not.toContain('8086')
+    const admin = section('demo-admin')
+    expect(admin).toMatch(/location \/agent\/ \{[^}]*return 404;/)
+    expect(admin).toMatch(/location = \/agent \{[^}]*return 404;/)
+    for (const name of ['marketing', 'docs', 'plugins', 'demo-site', 'demo-admin']) expect(section(name)).not.toContain('demo-agent.internal')
   })
 })

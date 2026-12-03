@@ -9,6 +9,8 @@ const loading = ref(true)
 const tokens = ref<AgentTokenItem[]>([])
 const gatewayEnabled = ref(true)
 const allPaused = ref(false)
+const agentOrigin = ref<string | null>(null)
+const privateDoor = ref(false)
 const presets = ref<RulePreset[]>([])
 const actions = ref<ActionInfo[]>([])
 const mode = ref<'list' | 'new'>('list')
@@ -17,19 +19,21 @@ const newSecret = ref('')
 const pausing = ref(false)
 
 const labels = computed(() => Object.fromEntries(actions.value.map((a) => [a.key, a.label])))
-const origin = computed(() => (import.meta.client ? window.location.origin : ''))
+const origin = computed(() => agentOrigin.value ?? (import.meta.client ? window.location.origin : ''))
 const ordered = computed(() => [...tokens.value].sort((a, b) => Number(a.status === 'revoked') - Number(b.status === 'revoked')))
 
 async function load() {
   loading.value = true
   try {
     const [list, pre] = await Promise.all([
-      api<{ tokens: AgentTokenItem[]; gatewayEnabled: boolean; allPaused: boolean }>('/agent/tokens'),
+      api<{ tokens: AgentTokenItem[]; gatewayEnabled: boolean; allPaused: boolean; agentOrigin?: string | null; privateDoor?: boolean }>('/agent/tokens'),
       api<{ presets: RulePreset[]; actions: ActionInfo[] }>('/agent/presets'),
     ])
     tokens.value = list.tokens
     gatewayEnabled.value = list.gatewayEnabled
     allPaused.value = list.allPaused
+    agentOrigin.value = list.agentOrigin ?? null
+    privateDoor.value = list.privateDoor === true
     presets.value = pre.presets
     actions.value = pre.actions
   } catch (err) {
@@ -88,7 +92,10 @@ defineExpose({ reload: load })
   <div>
     <p v-if="loading" class="text-gray-500 dark:text-gray-400">Loading tokens…</p>
     <template v-else>
-      <FwbAlert v-if="!gatewayEnabled" type="warning" class="mb-4">
+      <FwbAlert v-if="privateDoor" type="info" class="mb-4" data-testid="demo-agent-door">
+        On the public demo, agents connect through a private address that only the Skewstone team's network can reach<template v-if="agentOrigin">: <code class="break-all">{{ agentOrigin }}/agent/mcp</code></template>. A token works only on this copy of the demo. It stops working when you reset the demo, after two hours without use, or after 24 hours. Up to three tokens, with lower rate limits.
+      </FwbAlert>
+      <FwbAlert v-else-if="!gatewayEnabled" type="warning" class="mb-4">
         The agent gateway is switched off on this server, so no token works yet. Set <code>SITEBUILDER_AGENT_GATEWAY=1</code> and restart. You can still make and edit tokens here.
       </FwbAlert>
 

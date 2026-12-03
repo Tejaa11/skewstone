@@ -9,7 +9,7 @@ import { useServiceCtx } from '../../../utils/state'
 const PREFIX = '/agent/v1'
 
 export default defineEventHandler(async (event) => {
-  if (!agentGatewayEnabled()) return gatewayOff(event)
+  if (!agentGatewayEnabled(event)) return gatewayOff(event)
   agentHeaders(event)
   const path = getRequestURL(event).pathname.replace(PREFIX, '').replace(/\/+$/, '') || '/'
   try {

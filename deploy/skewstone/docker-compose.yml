@@ -15,7 +15,9 @@ services:
     environment:
       NODE_ENV: production
       SITEBUILDER_DEMO_MODE: "1"
-      SITEBUILDER_AGENT_GATEWAY: "0"
+      # The gateway answers only on the private (tailnet-only) listener, never on a public hostname. ADR 0023.
+      SITEBUILDER_AGENT_GATEWAY: "1"
+      SITEBUILDER_DEMO_AGENT_HOST: demo-agent.internal
       SITEBUILDER_DOCS_URL: https://docs.skewstone.com
       SITEBUILDER_DEMO_ROOT: /var/lib/skewstone/demo
     ports:

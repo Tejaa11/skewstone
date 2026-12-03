@@ -8,7 +8,7 @@ import { agentGatewayEnabled, agentHeaders, checkOrigin, errorStatus, gatewayOff
 import { useServiceCtx } from '../../utils/state'
 
 export default defineEventHandler(async (event) => {
-  if (!agentGatewayEnabled()) return gatewayOff(event)
+  if (!agentGatewayEnabled(event)) return gatewayOff(event)
   agentHeaders(event)
   if (event.method !== 'POST') {
     // No server-initiated stream and no sessions: every call is one POST (MCP streamable HTTP, stateless).

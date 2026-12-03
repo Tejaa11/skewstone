@@ -13,6 +13,8 @@ import { sha256 } from '../auth'
 import { iso, type ActingAs, type ServiceCtx } from '../context'
 import { AppError, forbidden, notFound } from '../errors'
 import { readSettings } from '../../../shared/settings'
+import { currentSandbox } from '../demo-sandbox'
+import { DEMO_TOKEN_MAX_ACTIVE, clampDemoExpiry, clampDemoLimits } from '../demo-agent'
 
 export type AgentTokenRow = typeof agentTokens.$inferSelect
 
@@ -122,7 +124,17 @@ export function createAgentToken(ctx: ServiceCtx, actor: ActingAs, raw: TokenInp
     const owner = ctx.db.select().from(users).where(and(eq(users.id, ownerUserId), eq(users.siteId, ctx.siteId))).get()
     if (!owner || owner.status !== 'active') throw new AppError('validation_failed', 'The token owner must be an active user on this site.', [{ path: 'ownerUserId', message: 'Not an active user.' }])
   }
-  const secret = `${TOKEN_PREFIX}${randomBytes(32).toString('base64url')}`
+  // Demo sandboxes (ADR 0023): the secret names its sandbox, and limits, expiry and count are capped.
+  const sandbox = currentSandbox()
+  let limits = input.limits ?? null
+  let expiresAt = input.expiresAt ?? null
+  if (sandbox) {
+    const active = ctx.db.select({ id: agentTokens.id }).from(agentTokens).where(and(eq(agentTokens.siteId, ctx.siteId), eq(agentTokens.status, 'active'))).all().length
+    if (active >= DEMO_TOKEN_MAX_ACTIVE) throw new AppError('validation_failed', `The demo allows ${DEMO_TOKEN_MAX_ACTIVE} active tokens. Revoke one first.`, [{ path: 'name', message: 'Too many tokens.' }])
+    limits = clampDemoLimits(input.limits)
+    expiresAt = clampDemoExpiry(input.expiresAt, ctx.now())
+  }
+  const secret = sandbox ? `${TOKEN_PREFIX}d${sandbox.id}_${randomBytes(32).toString('base64url')}` : `${TOKEN_PREFIX}${randomBytes(32).toString('base64url')}`
   const id = newId('agentToken', ctx.now().getTime())
   ctx.db
     .insert(agentTokens)
@@ -135,10 +147,10 @@ export function createAgentToken(ctx: ServiceCtx, actor: ActingAs, raw: TokenInp
       prefix: secret.slice(0, TOKEN_PREFIX.length + 4),
       access: input.access,
       rules,
-      limits: input.limits ?? null,
+      limits,
       ipAllow: input.ipAllow ?? null,
       status: 'active',
-      expiresAt: input.expiresAt ?? null,
+      expiresAt,
       createdAt: iso(ctx),
       createdBy: actor.id,
     })
@@ -176,12 +188,13 @@ export function updateAgentToken(ctx: ServiceCtx, actor: ActingAs, id: string, r
   if (patch.name !== undefined) set.name = patch.name
   if (patch.access !== undefined) set.access = patch.access
   if (patch.rules !== undefined) set.rules = parseRules(patch.rules)
-  if (patch.expiresAt !== undefined) set.expiresAt = patch.expiresAt
+  const sandbox = currentSandbox()
+  if (patch.expiresAt !== undefined) set.expiresAt = sandbox ? clampDemoExpiry(patch.expiresAt, ctx.now()) : patch.expiresAt
   if (patch.ipAllow !== undefined) {
     checkIpList(patch.ipAllow)
     set.ipAllow = patch.ipAllow
   }
-  if (patch.limits !== undefined) set.limits = patch.limits as Record<string, number>
+  if (patch.limits !== undefined) set.limits = sandbox ? clampDemoLimits(patch.limits) : (patch.limits as Record<string, number>)
   if (patch.status !== undefined) {
     set.status = patch.status
     set.pausedReason = patch.status === 'paused' ? `Paused by an admin at ${iso(ctx)}.` : null
