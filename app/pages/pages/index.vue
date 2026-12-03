@@ -114,6 +114,8 @@ function setState(value: string) {
       </template>
     </UiPageHeader>
 
+    <DemoGuide />
+
     <div class="mb-6 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
       <div class="flex flex-wrap gap-1.5" role="group" aria-label="Show">
         <button

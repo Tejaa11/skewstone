@@ -346,7 +346,7 @@ onBeforeUnmount(() => {
             <header class="site-header">
               <div class="site-header-inner">
                 <a class="site-title" href="#">{{ logoPreview ? '' : 'Example charity' }}</a>
-                <img v-if="logoPreview" :src="logoPreview" alt="" class="h-8 max-w-32 object-contain" />
+                <img v-if="logoPreview" :src="logoPreview" alt="" data-testid="brand-preview-logo" class="h-8 max-w-32 object-contain" style="height: 2rem; width: auto; max-width: 8rem; object-fit: contain" />
                 <nav class="nav">
                   <a href="#">Home</a>
                   <details open>

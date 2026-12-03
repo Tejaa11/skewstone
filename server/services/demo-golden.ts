@@ -17,7 +17,7 @@ import { editBrand, getBrand } from './brand'
 import type { ActingAs, ServiceCtx } from './context'
 import { assertCurrentLink, chmodGoldenReadOnly, writeGoldenChecksum } from './demo-sandbox'
 import { runJobsOnce, type JobHandlers } from './jobs'
-import { createMediaRenditionsHandler, uploadMedia } from './media'
+import { createMediaRenditionsHandler, updateMedia, uploadMedia } from './media'
 import { applyPageOps, createPage } from './pages'
 import { applyPluginRegistry } from './plugins/load'
 import { installPluginArchive } from './plugins/install'
@@ -31,7 +31,21 @@ import { createSitePart, editSitePart, listSiteParts } from './site-parts'
 import { createTemplate } from './templates'
 
 const PANTRY = 'Riverside Community Pantry'
+const DEMO_ADMIN_URL = 'https://demo-admin.skewstone.com/'
 const MEDIA_SRC = join(dirname(fileURLToPath(import.meta.url)), '../../scripts/demo-media')
+// The forest palette from the Skewstone showcase site, so the demo and the showcase look the same.
+const SHOWCASE_TOKENS = {
+  ink: '#1c2a22',
+  paper: '#faf7ee',
+  muted: '#56635a',
+  accent: '#2c6a49',
+  accentInk: '#fffdf6',
+  line: '#ddd8c4',
+  band: '#ece8d6',
+  urgent: '#8b1e1e',
+  celebrate: '#2c6a49',
+  highlight: '#e3a73c',
+}
 const PLUGIN_BLOCKS = ['gift-tiers/Tiers', 'match-thermometer/Thermometer', 'testimonials/Testimonials', 'team-grid/Team'] as const
 
 async function drain(ctx: ServiceCtx, handlers: JobHandlers) {
@@ -52,6 +66,8 @@ async function addPhoto(
   const path = join(MEDIA_SRC, file)
   if (!existsSync(path)) throw new Error(`Missing demo photo ${file} in ${MEDIA_SRC}`)
   const uploaded = await uploadMedia(ctx, actor, { filename, data: readFileSync(path), mediaDir })
+  // The library tile carries the alt text too, so a visitor sees it filled in.
+  updateMedia(ctx, actor, uploaded.media.id, { alt })
   return { media: uploaded.media.id, alt }
 }
 
@@ -154,8 +170,17 @@ export async function buildDemoGolden(demoRoot: string, opts: { readOnly?: boole
   const sam = await addPhoto(ctx, actor, mediaDir, 'person-sam.webp', 'person-sam.webp', sample)
   const riley = await addPhoto(ctx, actor, mediaDir, 'person-riley.webp', 'person-riley.webp', sample)
   const alex = await addPhoto(ctx, actor, mediaDir, 'person-alex.webp', 'person-alex.webp', sample)
-  const logo = await addPhoto(ctx, actor, mediaDir, 'logo.png', 'pantry-logo.png', 'Riverside Community Pantry monogram')
+  const logo = await addPhoto(ctx, actor, mediaDir, 'logo.png', 'pantry-logo.png', 'Riverside Community Pantry logo')
   await drain(ctx, handlers)
+  // Focal points (pixels on the stored photo) frame the hero crops, the same as the showcase site.
+  const focal: [{ media: string }, number, number][] = [
+    [hero, 800, 426],
+    [volunteers, 800, 320],
+    [produce, 700, 420],
+    [greens, 800, 587],
+    [market, 700, 373],
+  ]
+  for (const [photo, x, y] of focal) updateMedia(ctx, actor, photo.media, { focalX: x, focalY: y })
 
   await installOfficialPlugins(ctx, actor)
 
@@ -167,11 +192,12 @@ export async function buildDemoGolden(demoRoot: string, opts: { readOnly?: boole
   )
   for (const [key, rules] of Object.entries(widened)) createTemplate(ctx, key, rules, user.id)
 
-  const pagesToBuild: { title: string; template: string; slug: string; blocks: { type: string; props: Record<string, unknown> }[] }[] = [
+  const pagesToBuild: { title: string; template: string; slug: string; description: string; blocks: { type: string; props: Record<string, unknown> }[] }[] = [
     {
       title: 'Fresh food for Riverside',
       template: 'home',
       slug: '',
+      description: 'Riverside Community Pantry is a fictional food pantry at 18 Harbour Lane, built to show what a Skewstone charity site looks like.',
       blocks: [
         {
           type: 'Hero',
@@ -180,12 +206,16 @@ export async function buildDemoGolden(demoRoot: string, opts: { readOnly?: boole
             subheading: 'The pantry team shares groceries from 18 Harbour Lane, Riverside.',
             image: hero,
             cta: { label: 'Get food', href: '/get-food' },
+            tone: 'primary',
+            mode: 'image',
+            size: 'tall',
           },
         },
         {
           type: 'Stats',
           props: {
             heading: 'A week at the pantry (sample figures)',
+            background: 'warm',
             items: [
               { value: '40+', label: 'bags packed in a typical week' },
               { value: '12', label: 'neighbours on the volunteer rota' },
@@ -214,6 +244,7 @@ export async function buildDemoGolden(demoRoot: string, opts: { readOnly?: boole
             ]),
             image: volunteers,
             layout: 'image-right',
+            background: 'card',
           },
         },
         {
@@ -237,6 +268,7 @@ export async function buildDemoGolden(demoRoot: string, opts: { readOnly?: boole
         {
           type: 'CallToAction',
           props: {
+            tone: 'accent',
             heading: 'Bring a bag if you can',
             text: 'The door at 18 Harbour Lane, Riverside is open on weekday afternoons.',
             button: { label: 'See opening hours', href: '/get-food' },
@@ -248,17 +280,20 @@ export async function buildDemoGolden(demoRoot: string, opts: { readOnly?: boole
       title: 'About the pantry',
       template: 'standard',
       slug: 'about',
+      description: 'Who runs the fictional Riverside Community Pantry, and how food reaches 18 Harbour Lane. A sample page from the Skewstone demo.',
       blocks: [
+        { type: 'Hero', props: { heading: 'About the pantry', subheading: 'A group of neighbours, a door on Harbour Lane, and a lot of tins.', image: volunteers, tone: 'primary', mode: 'image' } },
         {
           type: 'TextAndImage',
           props: {
-            heading: 'About the pantry',
+            heading: 'Who we are',
             content: richTextFromParagraphs([
               'The pantry team is a group of neighbours. This page does not name real people. The portraits below are sample photos for the demo.',
               'Food is donated by shops and households in Riverside, then given out from 18 Harbour Lane.',
             ]),
             image: visit,
             layout: 'image-right',
+            background: 'card',
           },
         },
         {
@@ -288,6 +323,7 @@ export async function buildDemoGolden(demoRoot: string, opts: { readOnly?: boole
         {
           type: 'CallToAction',
           props: {
+            tone: 'accent',
             heading: 'Come and see how it works',
             text: 'Weekday afternoons at 18 Harbour Lane, in this demo story.',
             button: { label: 'Get food', href: '/get-food' },
@@ -299,17 +335,20 @@ export async function buildDemoGolden(demoRoot: string, opts: { readOnly?: boole
       title: 'Get food',
       template: 'standard',
       slug: 'get-food',
+      description: 'Opening times and what to bring to the fictional Riverside Community Pantry. No referral needed. A sample page from the Skewstone demo.',
       blocks: [
+        { type: 'Hero', props: { heading: 'Get food', subheading: 'Weekday afternoons at 18 Harbour Lane. Bring a bag. No referral needed.', image: produce, tone: 'primary', mode: 'image' } },
         {
           type: 'TextAndImage',
           props: {
-            heading: 'Get food',
+            heading: 'Come as you are',
             content: richTextFromParagraphs([
               'Come to 18 Harbour Lane, Riverside. Bring a bag. You do not need a referral.',
               'If the shelf you need is empty, tell the pantry team and they will note it for the next delivery.',
             ]),
             image: meals,
             layout: 'image-right',
+            background: 'card',
           },
         },
         {
@@ -327,6 +366,7 @@ export async function buildDemoGolden(demoRoot: string, opts: { readOnly?: boole
         {
           type: 'CallToAction',
           props: {
+            tone: 'accent',
             heading: 'Want to give instead?',
             text: 'Unopened tins and dry goods can be left at the same door.',
             button: { label: 'Give food', href: '/give-food' },
@@ -338,17 +378,20 @@ export async function buildDemoGolden(demoRoot: string, opts: { readOnly?: boole
       title: 'Give food',
       template: 'standard',
       slug: 'give-food',
+      description: 'Leave food at 18 Harbour Lane or give money through the pantry form. Sample amounts on a demo page built with Skewstone.',
       blocks: [
+        { type: 'Hero', props: { heading: 'Give food', subheading: 'Tins on the shelf or a gift to the pantry. Both land the same week.', image: greens, cta: { label: 'Give a gift', href: '#donate' }, tone: 'primary', mode: 'image' } },
         {
           type: 'TextAndImage',
           props: {
-            heading: 'Give food',
+            heading: 'Two ways to give',
             content: richTextFromParagraphs([
               'Unopened tins, rice, pasta, and cereal can be left at 18 Harbour Lane, Riverside.',
               'Money gifts go through the pantry form below. Skewstone does not take the payment itself. The amounts on this page are examples for the demo.',
             ]),
             image: hands,
             layout: 'image-right',
+            background: 'card',
           },
         },
         {
@@ -377,6 +420,7 @@ export async function buildDemoGolden(demoRoot: string, opts: { readOnly?: boole
         {
           type: 'CallToAction',
           props: {
+            tone: 'accent',
             heading: 'Thank you',
             text: 'The pantry team puts gifts on the shelf the same week.',
             button: { label: 'Back to the start', href: '/' },
@@ -388,7 +432,9 @@ export async function buildDemoGolden(demoRoot: string, opts: { readOnly?: boole
       title: 'Stories',
       template: 'story',
       slug: 'stories',
+      description: 'A sample week at the fictional Riverside Community Pantry, told in photographs. A story page from the Skewstone demo.',
       blocks: [
+        { type: 'Hero', props: { heading: 'Stories from the pantry', subheading: 'A sample week on Harbour Lane, told in photographs.', image: market, tone: 'primary', mode: 'image' } },
         {
           type: 'RichText',
           props: {
@@ -426,11 +472,13 @@ export async function buildDemoGolden(demoRoot: string, opts: { readOnly?: boole
             ]),
             image: meals,
             layout: 'image-left',
+            background: 'card',
           },
         },
         {
           type: 'CallToAction',
           props: {
+            tone: 'accent',
             heading: 'Help stock next week’s shelf',
             text: 'A gift of any size, or a bag of unopened food, keeps the demo story going.',
             button: { label: 'Give food', href: '/give-food' },
@@ -449,7 +497,10 @@ export async function buildDemoGolden(demoRoot: string, opts: { readOnly?: boole
       actor,
       page.id,
       page.draftRevision,
-      spec.blocks.map((block) => ({ op: 'add_block' as const, block })),
+      [
+        ...spec.blocks.map((block) => ({ op: 'add_block' as const, block })),
+        { op: 'set_seo' as const, description: spec.description },
+      ],
     )
     if (edited.revision === page.draftRevision) throw new Error(`No blocks were added to ${spec.title}.`)
     publishPage(ctx, actor, page.id, { note: 'Demo snapshot' })
@@ -479,11 +530,11 @@ export async function buildDemoGolden(demoRoot: string, opts: { readOnly?: boole
   publishPart(ctx, actor, 'footer', {
     schemaVersion: 1,
     text: richTextFromParagraphs(['A fictional community pantry at 18 Harbour Lane, Riverside, built for the Skewstone public demo.']),
-    contact: { email: null, phone: null, address: '18 Harbour Lane, Riverside' },
+    contact: { email: 'hello@riverside-pantry.example', phone: '01632 960 123', address: '18 Harbour Lane, Riverside' },
     social: [],
     legalMenuKey: null,
     charityNumber: null,
-    appearance: 'light',
+    appearance: 'dark',
     layout: 'columns',
     tagline: { lead: 'Fresh food for neighbours', accent: '' },
     contactTitle: 'Visit',
@@ -495,12 +546,20 @@ export async function buildDemoGolden(demoRoot: string, opts: { readOnly?: boole
     schemaVersion: 1,
     enabled: true,
     message: 'This is a public Skewstone demo. The pantry is fictional.',
-    link: { label: 'About the demo', target: { type: 'page', pageId: pageIds.about! } },
+    link: { label: 'Edit this site', target: { type: 'url', url: DEMO_ADMIN_URL } },
     tone: 'info',
   })
 
   const brand = getBrand(ctx)
-  editBrand(ctx, actor, brand.revision, { ...defaultBrandDoc(), logoMediaId: logo.media, menuStyle: 'simple' })
+  editBrand(ctx, actor, brand.revision, {
+    ...defaultBrandDoc(),
+    tokens: SHOWCASE_TOKENS,
+    fonts: { body: 'system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif', heading: '"Source Serif 4", Georgia, "Times New Roman", serif', hosted: ['source-serif-4'] },
+    theme: 'showcase',
+    customCss: ':root{--font-serif:Georgia, "Times New Roman", serif}\n',
+    logoMediaId: logo.media,
+    menuStyle: 'simple',
+  })
   publishBrand(ctx, actor, { note: 'Demo snapshot' })
 
   await drain(ctx, handlers)

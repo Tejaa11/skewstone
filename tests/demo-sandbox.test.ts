@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createDefaultRegistry } from '../shared/blocks/registry'
 import { openDb } from '../server/db/client'
 import { loadMigrationsFromDir } from '../server/db/migrations-fs'
-import { pages } from '../server/db/schema'
+import { media, pages } from '../server/db/schema'
 import { testAiConnection } from '../server/services/ai-loop'
 import { createUser, setSecret } from '../server/services/auth'
 import { purgeTags, setPurgeHttp } from '../server/services/cloudflare'
@@ -387,6 +387,9 @@ describe('riverside golden', () => {
     const { db, sqlite } = openDb(join(golden, 'sitebuilder.db'), loadMigrationsFromDir())
     const home = db.select({ title: pages.title, slug: pages.slug }).from(pages).where(eq(pages.slug, '')).get()
     expect(home).toMatchObject({ title: 'Fresh food for Riverside', slug: '' })
+    const photos = db.select({ alt: media.alt }).from(media).all()
+    expect(photos.length).toBe(14)
+    expect(photos.every((photo) => (photo.alt ?? '').length > 0)).toBe(true)
     sqlite.close()
     const release = readlinkSync(join(golden, 'site', 'current'))
     const html = readFileSync(join(golden, 'site', release, 'index.html'), 'utf8')
@@ -394,5 +397,15 @@ describe('riverside golden', () => {
     expect(html).toContain('18 Harbour Lane')
     expect(html.toLowerCase()).not.toContain('hope for street')
     expect(html).toContain('noindex')
+    // Showcase look: serif headings, dark footer with contact details, and a banner that points at the builder.
+    expect(html).toContain('Source Serif 4')
+    expect(html).toContain('hello@riverside-pantry.example')
+    expect(html).toContain('tel:')
+    expect(html).toContain('https://demo-admin.skewstone.com/')
+    for (const page of ['index.html', 'about/index.html', 'get-food/index.html', 'give-food/index.html', 'stories/index.html']) {
+      const body = readFileSync(join(golden, 'site', release, page), 'utf8')
+      expect(body.match(/<h1[\s>]/g)?.length, page).toBe(1)
+      expect(body, page).toMatch(/<meta name="description" content="[^"]{40,}"/)
+    }
   }, 240_000)
 })
