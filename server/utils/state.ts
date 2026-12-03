@@ -53,6 +53,8 @@ export function setBlockRegistry(next: BlockRegistry) {
 }
 
 export function getBlockRegistry(): BlockRegistry {
+  const sandbox = currentSandbox()
+  if (sandbox?.plugins) return sandbox.plugins.registry
   return registry
 }
 
@@ -67,7 +69,7 @@ export function getDbHandle(): DbHandle {
 /** Service context for the one site on this install (ADR 0007). */
 export function useServiceCtx(): ServiceCtx {
   const sandbox = currentSandbox()
-  if (sandbox) return { db: sandbox.handle.db, siteId: sandbox.siteId, registry, now: () => new Date() }
+  if (sandbox) return { db: sandbox.handle.db, siteId: sandbox.siteId, registry: getBlockRegistry(), now: () => new Date() }
   if (demoMode()) throw new AppError('not_set_up', 'The database is not open yet.')
   const { db } = getDbHandle()
   if (!siteId) {

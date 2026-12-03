@@ -13,6 +13,7 @@ import type { ServiceCtx } from '../context'
 import { setBlockRegistry } from '../../utils/state'
 import { testRenderPlugin } from './render-check'
 import { clearPluginRuntimes, replacePluginRuntimes, type PluginBlockRuntime } from './runtime'
+import { currentSandbox, type Sandbox } from '../demo-sandbox'
 
 const FILE_MISMATCH = 'The stored files do not match this plugin.'
 const MANIFEST_INVALID = 'The plugin manifest is not valid.'
@@ -74,8 +75,8 @@ async function loadOne(db: Db, row: typeof plugins.$inferSelect): Promise<{ ok: 
   }
 }
 
-/** Re-check enabled rows, disable the ones that fail, and build a registry of the rest. */
-export async function syncEnabledPlugins(db: Db, siteId: string, now: Date): Promise<BlockRegistry> {
+/** Re-check enabled rows, disable the ones that fail, and return the registry and block runtimes of the rest. */
+export async function loadEnabledPlugins(db: Db, siteId: string, now: Date): Promise<{ registry: BlockRegistry; runtimes: PluginBlockRuntime[] }> {
   const rows = db.select().from(plugins).where(and(eq(plugins.siteId, siteId), eq(plugins.status, 'enabled'))).all()
   rows.sort((a, b) => (a.pluginId < b.pluginId ? -1 : a.pluginId > b.pluginId ? 1 : 0))
   const defs: BlockDefinition[] = []
@@ -115,11 +116,32 @@ export async function syncEnabledPlugins(db: Db, siteId: string, now: Date): Pro
       runtimes.push(block)
     }
   }
+  return { registry: createDefaultRegistry(defs), runtimes }
+}
+
+/** Re-check enabled rows and make them the process-wide registry and runtimes. */
+export async function syncEnabledPlugins(db: Db, siteId: string, now: Date): Promise<BlockRegistry> {
+  const { registry, runtimes } = await loadEnabledPlugins(db, siteId, now)
   replacePluginRuntimes(runtimes)
-  return createDefaultRegistry(defs)
+  return registry
+}
+
+/** Load a demo sandbox's plugins from its own database into the sandbox. Cached until the plugins change. */
+export async function ensureSandboxPlugins(sandbox: Sandbox, now: Date = new Date()): Promise<BlockRegistry> {
+  if (sandbox.plugins) return sandbox.plugins.registry
+  const { registry, runtimes } = await loadEnabledPlugins(sandbox.handle.db, sandbox.siteId, now)
+  sandbox.plugins = { registry, runtimes: new Map(runtimes.map((block) => [block.storedType, block])) }
+  return registry
 }
 
 export async function applyPluginRegistry(ctx: ServiceCtx): Promise<BlockRegistry> {
+  const sandbox = currentSandbox()
+  if (sandbox) {
+    sandbox.plugins = undefined
+    const registry = await ensureSandboxPlugins(sandbox, ctx.now())
+    ctx.registry = registry
+    return registry
+  }
   const registry = await syncEnabledPlugins(ctx.db, ctx.siteId, ctx.now())
   setBlockRegistry(registry)
   ctx.registry = registry

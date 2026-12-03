@@ -18,7 +18,9 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { basename, dirname, join, relative, sep } from 'node:path'
+import type { BlockRegistry } from '../../shared/blocks/registry'
 import type { DbHandle } from '../db/client'
+import type { PluginBlockRuntime } from './plugins/runtime'
 import { openDb } from '../db/client'
 import type { MigrationFile } from '../db/migrate'
 import { loadMigrationsFromDir } from '../db/migrations-fs'
@@ -41,6 +43,12 @@ export interface SandboxMeta {
   siteId: string
 }
 
+/** Plugin blocks for one sandbox. Filled in by plugins/load.ts; demo-sandbox.ts only carries it. */
+export interface SandboxPlugins {
+  registry: BlockRegistry
+  runtimes: Map<string, PluginBlockRuntime>
+}
+
 export interface Sandbox {
   id: string
   root: string
@@ -50,6 +58,8 @@ export interface Sandbox {
   handle: DbHandle
   siteId: string
   meta: SandboxMeta
+  /** Enabled plugins of this sandbox's own database, loaded on first use. Never shared between sandboxes. */
+  plugins?: SandboxPlugins
 }
 
 const als = new AsyncLocalStorage<Sandbox>()

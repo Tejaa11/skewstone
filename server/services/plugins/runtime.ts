@@ -2,6 +2,7 @@
 import type { ComputedField, PluginHead } from '../../../shared/plugins/manifest'
 import type { CompiledTemplate } from '../../../shared/plugins/template'
 import type { ComputedValue } from '../../../shared/plugins/compute'
+import { currentSandbox } from '../demo-sandbox'
 
 export interface PluginBlockRuntime {
   storedType: string
@@ -30,6 +31,9 @@ export function clearPluginRuntimes(): void {
 }
 
 export function getPluginRuntime(storedType: string): PluginBlockRuntime | undefined {
+  // In demo mode each visitor's plugins live in their own sandbox database, not in the process map.
+  const sandbox = currentSandbox()
+  if (sandbox) return sandbox.plugins?.runtimes.get(storedType)
   return current.get(storedType)
 }
 

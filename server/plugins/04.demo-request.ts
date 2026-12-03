@@ -18,6 +18,7 @@ import {
   touchSandbox,
   type Sandbox,
 } from '../services/demo-sandbox'
+import { ensureSandboxPlugins } from '../services/plugins/load'
 import { assertDemoTurnstileConfigured, turnstileDisabled, verifyTurnstileRequest } from '../services/turnstile'
 
 const SKIP = new Set(['/api/health', '/api/v1/health', '/favicon.ico', '/robots.txt'])
@@ -74,6 +75,7 @@ async function sendJson(event: H3Event, status: number, body: unknown) {
 
 async function enterSandbox(event: H3Event, sandbox: Sandbox, previous: (event: H3Event) => Promise<unknown> | unknown) {
   touchSandbox(sandbox)
+  await ensureSandboxPlugins(sandbox)
   setDemoCookie(event, sandbox.id)
   return runInSandbox(sandbox, () => previous(event))
 }

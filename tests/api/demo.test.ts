@@ -1,6 +1,6 @@
 // HTTP checks for the public demo. The shared API server stays in normal mode.
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import http from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -287,6 +287,54 @@ describe('demo mode over HTTP', () => {
     expect(await titles(b, ipB)).toContain('Visitor B pantry')
     const statusAfter = await a.req('GET', '/api/v1/demo/status', undefined, { origin: null })
     expect(statusAfter.body.lastReset).toBe(reset.body.lastReset)
+  })
+
+  it('keeps plugin sections when two visitors each publish in their own sandbox', async () => {
+    const visitors = [
+      { jar: new Jar(demo.baseUrl), ip: '203.0.113.61', title: 'Give food, visitor A' },
+      { jar: new Jar(demo.baseUrl), ip: '203.0.113.62', title: 'Give food, visitor B' },
+    ]
+    for (const v of visitors) expect((await v.jar.req('POST', '/api/v1/auth/login', loginBody(), { forwardedFor: v.ip })).status).toBe(200)
+    expect(visitors[0]!.jar.cookies.get('sb_demo')).not.toBe(visitors[1]!.jar.cookies.get('sb_demo'))
+    const publishedHtml = (id: string, path: string) => readFileSync(join(goldenRoot, 'sandboxes', id, 'site', 'current', path, 'index.html'), 'utf8')
+    for (const v of visitors) {
+      const opts = { origin: null, forwardedFor: v.ip }
+      const list = await v.jar.req('GET', '/api/v1/pages', undefined, opts)
+      const give = list.body.items.find((item: { path: string }) => item.path === '/give-food')
+      const page = await v.jar.req('GET', `/api/v1/pages/${give.id}`, undefined, opts)
+      const types = (page.body.doc.blocks as { type: string }[]).map((block) => block.type)
+      expect(types).toEqual(expect.arrayContaining(['gift-tiers/Tiers', 'match-thermometer/Thermometer']))
+      const edited = await v.jar.req('POST', `/api/v1/pages/${give.id}/ops`, { baseRevision: page.body.revision, ops: [{ op: 'set_meta', title: v.title }] }, { forwardedFor: v.ip })
+      expect(edited.status, JSON.stringify(edited.body)).toBe(200)
+      const published = await v.jar.req('POST', `/api/v1/pages/${give.id}/publish`, {}, { forwardedFor: v.ip })
+      expect(published.status, JSON.stringify(published.body)).toBe(200)
+      const end = Date.now() + 20_000
+      for (;;) {
+        const job = await v.jar.req('GET', `/api/v1/jobs/${published.body.jobId}`, undefined, opts)
+        if (job.body.state === 'done') break
+        expect(job.body.state).not.toBe('failed')
+        if (Date.now() > end) throw new Error(`publish still ${job.body.state}`)
+        await new Promise((r) => setTimeout(r, 150))
+      }
+    }
+    for (const v of visitors) {
+      const html = publishedHtml(v.jar.cookies.get('sb_demo')!, 'give-food')
+      expect(html).toContain(v.title)
+      expect(html).toContain('data-sb-plugin="gift-tiers/Tiers"')
+      expect(html).toContain('data-sb-plugin="match-thermometer/Thermometer"')
+      expect(html).not.toContain('turned off or was removed')
+      const other = visitors.find((o) => o !== v)!
+      expect(html).not.toContain(other.title)
+    }
+    expect(publishedHtml(visitors[0]!.jar.cookies.get('sb_demo')!, '')).toContain('data-sb-plugin="testimonials/Testimonials"')
+  })
+
+  it('lets more than ten visitors share the published demo login', async () => {
+    for (let i = 0; i < 12; i++) {
+      const jar = new Jar(demo.baseUrl)
+      const signed = await jar.req('POST', '/api/v1/auth/login', loginBody(), { forwardedFor: `198.51.100.${10 + i}` })
+      expect(signed.status, `visitor ${i}: ${JSON.stringify(signed.body)}`).toBe(200)
+    }
   })
 
   it('locks an address after repeated bad passwords, then still allows another address', async () => {

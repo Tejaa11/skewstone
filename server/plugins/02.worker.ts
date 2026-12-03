@@ -9,6 +9,7 @@ import { createPublishHandler } from '../services/publish'
 import { createFileReleaseWriter } from '../services/release'
 import { demoMode } from '../services/demo-mode'
 import { applyEvictRequest, evictIdle, openSandboxes, reopenSandboxes, runInSandbox, writeHeartbeat } from '../services/demo-sandbox'
+import { ensureSandboxPlugins } from '../services/plugins/load'
 import { runJobsOnce, type JobHandlers } from '../services/jobs'
 import { mediaDir, siteRoot, useServiceCtx } from '../utils/state'
 
@@ -46,6 +47,7 @@ export default defineNitroPlugin((nitro) => {
         evictIdle()
         reopenSandboxes()
         for (const sandbox of openSandboxes()) {
+          await ensureSandboxPlugins(sandbox)
           await runInSandbox(sandbox, async () => {
             const handlers = buildHandlers()
             const ctx = useServiceCtx()

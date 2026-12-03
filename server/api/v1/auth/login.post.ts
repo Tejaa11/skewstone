@@ -23,7 +23,9 @@ export default defineApi(async (event, ctx) => {
     setResponseHeader(event, 'retry-after', 900)
     throw new AppError('rate_limited', 'Too many sign-in attempts from this address. Wait and try again.', undefined, { retryAfterSeconds: 900 })
   }
-  if (!hit(`login:ip:${ip}`, 20, 15 * 60_000) || !hit(`login:email:${email.toLowerCase()}`, 10, 15 * 60_000)) {
+  // The public demo has one shared, published login. A per-email cap would lock every visitor out after ten sign-ins,
+  // so demo mode relies on the per-address cap, the demo lockout and Turnstile instead.
+  if (!hit(`login:ip:${ip}`, 20, 15 * 60_000) || (!demoMode() && !hit(`login:email:${email.toLowerCase()}`, 10, 15 * 60_000))) {
     throw new AppError('rate_limited', 'Too many sign-in attempts. Wait 15 minutes and try again.')
   }
   const user = checkLogin(ctx, email, password)
