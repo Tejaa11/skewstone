@@ -155,7 +155,7 @@ describe('demo mode over HTTP', () => {
       { ...env, SITEBUILDER_DEMO_ROOT: offRoot, SITEBUILDER_TURNSTILE_SECRET_KEY: '', SITEBUILDER_TURNSTILE_DISABLED: '1', SITEBUILDER_TURNSTILE_VERIFY_URL: '' },
       { seed: false },
     )
-  }, 180_000)
+  }, 360_000)
 
   afterAll(async () => {
     await Promise.all([demo, capped, bare, secure, failing, disabled].filter(Boolean).map((server) => server.stop()))

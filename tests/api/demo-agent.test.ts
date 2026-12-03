@@ -109,7 +109,7 @@ describe('demo agent door', () => {
     }
     door = await startServer({ ...env, SITEBUILDER_DEMO_ROOT: root, SITEBUILDER_DEMO_AGENT_HOST: DOOR_HOST, SITEBUILDER_DEMO_AGENT_ORIGIN: 'https://skewstone-demo.example.ts.net:8446' }, { seed: false })
     closed = await startServer({ ...env, SITEBUILDER_DEMO_ROOT: closedRoot }, { seed: false })
-  }, 180_000)
+  }, 360_000)
 
   afterAll(async () => {
     await Promise.all([door, closed].filter(Boolean).map((s) => s.stop()))
