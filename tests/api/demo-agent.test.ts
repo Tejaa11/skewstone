@@ -1,6 +1,6 @@
 // The public demo's private agent door (ADR 0023): tokens reach only their own sandbox, and only on the private Host.
 import { spawnSync } from 'node:child_process'
-import { existsSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import http from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -96,6 +96,7 @@ describe('demo agent door', () => {
     rmTree(root)
     rmTree(closedRoot)
     await buildDemoGolden(root, { readOnly: true })
+    mkdirSync(closedRoot, { recursive: true })
     spawnSync('cp', ['-a', join(root, 'golden'), join(closedRoot, 'golden')], { encoding: 'utf8' })
     const env = {
       SITEBUILDER_DEMO_MODE: '1',
